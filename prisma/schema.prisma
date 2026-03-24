@@ -1,0 +1,340 @@
+// This is your Prisma schema file.
+// Learn more: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────
+// RBAC — Perfis, Permissões e Associações (Seed Imutável)
+// ─────────────────────────────────────────────────────────────
+
+model Perfil {
+  id               Int     @id @default(autoincrement())
+  slug             String  @unique // Ex: "MEDICO", "ENFERMEIRO"
+  nome_exibicao    String
+  descricao        String?
+  e_sistema_padrao Boolean @default(true) // Não pode ser removido pela prefeitura
+
+  permissoes PerfilPermissao[]
+  usuarios   Usuario[]
+
+  @@map("perfis")
+}
+
+model Permissao {
+  id        Int    @id @default(autoincrement())
+  slug      String @unique // Ex: "prontuario.visualizar"
+  descricao String
+  modulo    String // Ex: "prontuario", "triagem"
+
+  perfis PerfilPermissao[]
+
+  @@map("permissoes")
+}
+
+model PerfilPermissao {
+  perfil_id    Int
+  permissao_id Int
+
+  perfil    Perfil    @relation(fields: [perfil_id], references: [id])
+  permissao Permissao @relation(fields: [permissao_id], references: [id])
+
+  @@id([perfil_id, permissao_id])
+  @@map("perfis_permissoes")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Infraestrutura Municipal
+// ─────────────────────────────────────────────────────────────
+
+model UnidadeSaude {
+  id        Int      @id @default(autoincrement())
+  nome      String
+  cnes      String?  @unique // Cadastro Nacional de Estabelecimentos de Saúde
+  endereco  String?
+  ativo     Boolean  @default(true)
+  criado_em DateTime @default(now())
+
+  usuarios Usuario[]
+  cidadaos Cidadao[]
+  atendimentos Atendimento[]
+
+  @@map("unidades_saude")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Usuários do Sistema
+// ─────────────────────────────────────────────────────────────
+
+model Usuario {
+  id             Int      @id @default(autoincrement())
+  nome_completo  String
+  cpf            String   @unique
+  email          String   @unique
+  senha_hash     String
+  conselho_numero String? // CRM, COREN, CRO, CFF — opcional conforme perfil
+  ativo          Boolean  @default(true)
+  criado_em      DateTime @default(now())
+  atualizado_em  DateTime @updatedAt
+
+  perfil_id Int
+  ubs_id    Int?  // Nullable: ADMINISTRADOR pode não ter UBS vinculada
+
+  perfil Perfil        @relation(fields: [perfil_id], references: [id])
+  ubs    UnidadeSaude? @relation(fields: [ubs_id], references: [id])
+
+  tokens_refresh RefreshToken[]
+  audit_logs     AuditLog[]
+  atendimentos   Atendimento[]
+  triagens       Triagem[]
+  consultas_soap   ConsultaSoap[]
+  documentos_clinicos DocumentoClinico[]
+
+  @@map("usuarios")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Auth — Refresh Tokens
+// ─────────────────────────────────────────────────────────────
+
+model RefreshToken {
+  id         Int      @id @default(autoincrement())
+  token_hash String   @unique
+  usuario_id Int
+  expira_em  DateTime
+  revogado   Boolean  @default(false)
+  criado_em  DateTime @default(now())
+
+  usuario Usuario @relation(fields: [usuario_id], references: [id])
+
+  @@map("refresh_tokens")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Auditoria (LGPD)
+// ─────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  usuario_id Int?
+  acao       String   // Ex: "prontuario.visualizar", "usuario.login"
+  recurso    String?  // Ex: "prontuario", "usuario"
+  recurso_id String?  // ID do recurso afetado
+  ip         String?
+  user_agent String?
+  criado_em  DateTime @default(now())
+
+  usuario Usuario? @relation(fields: [usuario_id], references: [id])
+
+  @@map("audit_logs")
+}
+// ─────────────────────────────────────────────────────────────
+// Cidadão (Paciente)
+// ─────────────────────────────────────────────────────────────
+
+model Cidadao {
+  id               Int      @id @default(autoincrement())
+  nome_completo    String
+  nome_social      String?
+  cpf              String?  @unique
+  cns              String?  @unique // Cartão Nacional de Saúde
+  data_nascimento  DateTime
+  sexo             String   // "M" | "F" | "O"
+  raca_cor         String?  // Branca, Preta, Parda, Amarela, Indígena
+  nome_mae         String?
+  nome_pai         String?
+  telefone         String?
+  email            String?
+  
+  // Endereço
+  endereco_logradouro String?
+  endereco_numero     String?
+  endereco_complemento String?
+  endereco_bairro     String?
+  endereco_cep        String?
+  endereco_cidade     String?
+  endereco_uf         String?
+
+  observacoes         String?
+  criado_em           DateTime @default(now())
+  atualizado_em       DateTime @updatedAt
+
+  ubs_referencia_id   Int?
+  ubs_referencia      UnidadeSaude? @relation(fields: [ubs_referencia_id], references: [id])
+
+  atendimentos        Atendimento[]
+
+  @@map("cidadaos")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Atendimento Clínico (O Evento)
+// ─────────────────────────────────────────────────────────────
+
+enum StatusAtendimento {
+  AGUARDANDO_TRIAGEM
+  NA_TRIAGEM
+  AGUARDANDO_ATENDIMENTO
+  EM_ATENDIMENTO
+  FINALIZADO
+  CANCELADO
+}
+
+model Atendimento {
+  id             Int               @id @default(autoincrement())
+  cidadao_id     Int
+  ubs_id         Int
+  profissional_id Int?             // Quem finalizou ou está atendendo
+  status         StatusAtendimento @default(AGUARDANDO_TRIAGEM)
+  tipo           String            @default("CONSULTA_AGENDADA") // ou "DEMANDA_ESPONTANEA"
+  prioridade     Int               @default(0) // 0: Normal, 1: Prioritário, 2: Urgente
+  queixa_principal String?         // O motivo da vinda
+  criado_em      DateTime          @default(now())
+  atualizado_em  DateTime          @updatedAt
+
+  cidadao        Cidadao           @relation(fields: [cidadao_id], references: [id])
+  ubs            UnidadeSaude      @relation(fields: [ubs_id], references: [id])
+  profissional   Usuario?          @relation(fields: [profissional_id], references: [id])
+  triagem        Triagem?
+  soap           ConsultaSoap?
+  documentos     DocumentoClinico[]
+
+  @@map("atendimentos")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Documentos Clínicos (Atestados, Laudos, etc)
+// ─────────────────────────────────────────────────────────────
+
+enum TipoDocumentoClinico {
+  ATESTADO
+  DECLARACAO_COMPARECIMENTO
+  RELATORIO_MEDICO
+  RECEITA_CONTROLE_ESPECIAL
+}
+
+model DocumentoClinico {
+  id               Int                  @id @default(autoincrement())
+  atendimento_id   Int
+  profissional_id  Int
+  tipo             TipoDocumentoClinico
+  conteudo         String               @db.Text
+  cid_codigo       String?              // Opcional conforme ética médica
+  dias_afastamento Int?                 // Para atestados
+  
+  criado_em        DateTime             @default(now())
+  autenticacao_hash String?             // Para futura validação QR Code
+
+  atendimento      Atendimento          @relation(fields: [atendimento_id], references: [id])
+  profissional     Usuario              @relation(fields: [profissional_id], references: [id])
+
+  @@map("documentos_clinicos")
+}
+
+// ─────────────────────────────────────────────────────────────
+// SOAP e Registros Clínicos
+// ─────────────────────────────────────────────────────────────
+
+model ConsultaSoap {
+  id               Int      @id @default(autoincrement())
+  atendimento_id   Int      @unique
+  profissional_id  Int
+  
+  // S - Subjetivo
+  subjetivo        String?  @db.Text
+  
+  // O - Objetivo (Notas do Exame Físico MD)
+  objetivo_notas   String?  @db.Text
+  
+  // A - Avaliação
+  avaliacao_notas  String?  @db.Text
+  
+  // P - Plano
+  plano_notas      String?  @db.Text
+  
+  criado_em        DateTime @default(now())
+  atualizado_em    DateTime @updatedAt
+
+  atendimento      Atendimento @relation(fields: [atendimento_id], references: [id])
+  profissional     Usuario     @relation(fields: [profissional_id], references: [id])
+  diagnosticos     Diagnostico[]
+  prescricoes      Prescricao[]
+  exames           SolicitacaoExame[]
+
+  @@map("consultas_soap")
+}
+
+model Diagnostico {
+  id             Int          @id @default(autoincrement())
+  soap_id        Int
+  cid_codigo     String       // Ex: "I10"
+  cid_nome       String?
+  e_principal    Boolean      @default(false)
+  
+  soap           ConsultaSoap @relation(fields: [soap_id], references: [id])
+
+  @@map("diagnosticos")
+}
+
+model Prescricao {
+  id               Int          @id @default(autoincrement())
+  soap_id          Int
+  medicamento_nome String
+  posologia        String
+  quantidade       String?
+  uso_continuo     Boolean      @default(false)
+  
+  soap             ConsultaSoap @relation(fields: [soap_id], references: [id])
+
+  @@map("prescricoes")
+}
+
+model SolicitacaoExame {
+  id          Int          @id @default(autoincrement())
+  soap_id     Int
+  exame_nome  String
+  justificativa String?
+  urgente     Boolean      @default(false)
+  
+  soap        ConsultaSoap @relation(fields: [soap_id], references: [id])
+
+  @@map("solicitacoes_exames")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Triagem (Sinais Vitais e Classificação)
+// ─────────────────────────────────────────────────────────────
+
+model Triagem {
+  id               Int      @id @default(autoincrement())
+  atendimento_id   Int      @unique
+  profissional_id  Int      // O Enfermeiro/Técnico que triou
+  
+  // Sinais Vitais
+  peso             Decimal? @db.Decimal(5, 2)
+  altura           Decimal? @db.Decimal(3, 2)
+  imc              Decimal? @db.Decimal(4, 2)
+  temperatura      Decimal? @db.Decimal(3, 1)
+  frequencia_cardiaca Int?
+  frequencia_respiratoria Int?
+  pressao_arterial_sistolica Int?
+  pressao_arterial_diastolica Int?
+  saturacao_o2     Int?
+  glicemia_capilar Int?
+  alergias         String?
+  classificacao_risco String? // "VERDE", "AMARELO", "VERMELHO" (Classificação de Manchester)
+  
+  observacoes      String?
+  criado_em        DateTime @default(now())
+
+  atendimento      Atendimento @relation(fields: [atendimento_id], references: [id])
+  profissional     Usuario     @relation(fields: [profissional_id], references: [id])
+
+  @@map("triagens")
+}

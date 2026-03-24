@@ -1,0 +1,91 @@
+"use strict";
+var __decorate = (this && this.__decorate) || function (decorators, target, key, desc) {
+    var c = arguments.length, r = c < 3 ? target : desc === null ? desc = Object.getOwnPropertyDescriptor(target, key) : desc, d;
+    if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc);
+    else for (var i = decorators.length - 1; i >= 0; i--) if (d = decorators[i]) r = (c < 3 ? d(r) : c > 3 ? d(target, key, r) : d(target, key)) || r;
+    return c > 3 && r && Object.defineProperty(target, key, r), r;
+};
+var __metadata = (this && this.__metadata) || function (k, v) {
+    if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
+};
+var __param = (this && this.__param) || function (paramIndex, decorator) {
+    return function (target, key) { decorator(target, key, paramIndex); }
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.AtendimentoController = void 0;
+const openapi = require("@nestjs/swagger");
+const common_1 = require("@nestjs/common");
+const atendimento_service_1 = require("./atendimento.service");
+const atendimento_dto_1 = require("./atendimento.dto");
+const permissions_decorator_1 = require("../../auth/decorators/permissions.decorator");
+const current_user_decorator_1 = require("../../auth/decorators/current-user.decorator");
+const jwt_auth_guard_1 = require("../../auth/guards/jwt-auth.guard");
+const permissions_guard_1 = require("../../auth/guards/permissions.guard");
+const swagger_1 = require("@nestjs/swagger");
+let AtendimentoController = class AtendimentoController {
+    service;
+    constructor(service) {
+        this.service = service;
+    }
+    async create(dto) {
+        return this.service.create(dto);
+    }
+    async getWaitlist(ubs_id) {
+        return this.service.listWaitlist(ubs_id);
+    }
+    async saveTriagem(user, dto) {
+        return this.service.saveTriagem(user.sub, dto);
+    }
+    async findById(id) {
+        return this.service.findById(id);
+    }
+};
+exports.AtendimentoController = AtendimentoController;
+__decorate([
+    (0, swagger_1.ApiOperation)({ summary: 'Abre um novo atendimento (Recepção)' }),
+    (0, permissions_decorator_1.RequirePermissions)('atendimento.cadastrar'),
+    (0, common_1.Post)(),
+    openapi.ApiResponse({ status: 201, type: require("./atendimento.dto").AtendimentoResponseDto }),
+    __param(0, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [atendimento_dto_1.CreateAtendimentoDto]),
+    __metadata("design:returntype", Promise)
+], AtendimentoController.prototype, "create", null);
+__decorate([
+    (0, swagger_1.ApiOperation)({ summary: 'Lista a fila de espera (Triagem ou Consultório) de uma unidade' }),
+    (0, permissions_decorator_1.RequirePermissions)('atendimento.visualizar'),
+    (0, common_1.Get)('fila/:ubs_id'),
+    openapi.ApiResponse({ status: 200, type: [require("./atendimento.dto").AtendimentoResponseDto] }),
+    __param(0, (0, common_1.Param)('ubs_id', common_1.ParseIntPipe)),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Number]),
+    __metadata("design:returntype", Promise)
+], AtendimentoController.prototype, "getWaitlist", null);
+__decorate([
+    (0, swagger_1.ApiOperation)({ summary: 'Registra sinais vitais e classificação de risco (Triagem)' }),
+    (0, permissions_decorator_1.RequirePermissions)('triagem.registrar'),
+    (0, common_1.Post)('triagem'),
+    openapi.ApiResponse({ status: 201, type: require("./atendimento.dto").AtendimentoResponseDto }),
+    __param(0, (0, current_user_decorator_1.CurrentUser)()),
+    __param(1, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, atendimento_dto_1.TriagemDto]),
+    __metadata("design:returntype", Promise)
+], AtendimentoController.prototype, "saveTriagem", null);
+__decorate([
+    (0, permissions_decorator_1.RequirePermissions)('atendimento.visualizar'),
+    (0, common_1.Get)(':id'),
+    openapi.ApiResponse({ status: 200, type: require("./atendimento.dto").AtendimentoResponseDto }),
+    __param(0, (0, common_1.Param)('id', common_1.ParseIntPipe)),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Number]),
+    __metadata("design:returntype", Promise)
+], AtendimentoController.prototype, "findById", null);
+exports.AtendimentoController = AtendimentoController = __decorate([
+    (0, swagger_1.ApiTags)('atendimentos'),
+    (0, swagger_1.ApiBearerAuth)(),
+    (0, common_1.UseGuards)(jwt_auth_guard_1.JwtAuthGuard, permissions_guard_1.PermissionsGuard),
+    (0, common_1.Controller)('atendimentos'),
+    __metadata("design:paramtypes", [atendimento_service_1.AtendimentoService])
+], AtendimentoController);
+//# sourceMappingURL=atendimento.controller.js.map

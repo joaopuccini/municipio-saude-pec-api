@@ -1,0 +1,47 @@
+version: '3.8'
+
+services:
+  # PostgreSQL - Banco Relacional (Prisma)
+  postgres:
+    image: postgres:16-alpine
+    container_name: pec_postgres
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: pec_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - pec_network
+
+  # Redis - Cache e Filas
+  redis:
+    image: redis:7-alpine
+    container_name: pec_redis
+    ports:
+      - "6379:6379"
+    networks:
+      - pec_network
+
+  # Cassandra - Histórico Clínico Massivo
+  cassandra:
+    image: cassandra:4.1
+    container_name: pec_cassandra
+    ports:
+      - "9042:9042"
+    environment:
+      CASSANDRA_CLUSTER_NAME: "PEC_Cluster"
+    volumes:
+      - cassandra_data:/var/lib/cassandra
+    networks:
+      - pec_network
+
+networks:
+  pec_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  cassandra_data:
